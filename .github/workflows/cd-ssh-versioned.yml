@@ -1,21 +1,10 @@
 name: CD — Hardened SSH Push & Atomic Symlink Release
 
-# TODO (Milestone 1):
-# 1. Trigger on `workflow_dispatch` (with `release_tag` and `target_environment` inputs)
-#    and optionally on `release: types: [published]`.
-# 2. Set least-privilege permissions (`contents: read`).
-# 3. Configure `concurrency` per target environment with `cancel-in-progress: false`.
-# 4. Bind the job to GitHub `environment:` (`staging` or `production`) with dynamic URL.
-# 5. Download release assets via `gh release download` (NOT `@master` third-party actions!).
-# 6. Configure hardened SSH using `VPS_SSH_KEY` and `VPS_KNOWN_HOSTS` (NO StrictHostKeyChecking=no!).
-# 7. Upload assets to a staging temp directory on the VPS and invoke `atomic-release.sh`.
-# 8. Write deployment summary to `$GITHUB_STEP_SUMMARY` with `if: always()`.
-
 on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'GitHub Release tag to deploy (e.g. v1.0.0)'
+        description: 'GitHub Release tag to deploy (e.g. v1.0.1)'
         required: true
         type: string
       target_environment:
@@ -29,14 +18,80 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: "deploy-${{ inputs.target_environment }}"
+  cancel-in-progress: false
+
 jobs:
   deploy-via-ssh:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
       name: ${{ inputs.target_environment }}
+      url: ${{ vars.APP_PUBLIC_URL }}
     steps:
-      - name: Placeholder — Complete Milestone 1 TODOs
+      - name: Download immutable release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          echo "TODO: Implement gh release download, hardened SSH setup, SCP upload, and atomic-release.sh execution."
-          exit 1
+          mkdir -p release-assets
+          gh release download "${{ inputs.release_tag }}" \
+            --repo "${{ github.repository }}" \
+            --dir release-assets
+          chmod +x release-assets/atomic-release.sh
+          ls -la release-assets
+
+      - name: Configure hardened SSH client
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ vars.VPS_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "${VPS_SSH_KEY}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "${VPS_KNOWN_HOSTS}" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Upload assets and execute atomic release over SSH
+        env:
+          VPS_HOST: ${{ vars.VPS_HOST }}
+          VPS_USER: ${{ vars.VPS_USER }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          TARGET_ENV: ${{ inputs.target_environment }}
+        run: |
+          REMOTE_TMP="/tmp/ticketflow-deploy-${RELEASE_TAG}-${GITHUB_RUN_ID}"
+          ENV_UPPER=$(echo "${TARGET_ENV}" | tr '[:lower:]' '[:upper:]')
+          CONFIG_FILE="${TARGET_ENV}.config.json"
+
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            "${VPS_USER}@${VPS_HOST}" "rm -rf '${REMOTE_TMP}' && mkdir -p '${REMOTE_TMP}'"
+
+          scp -i ~/.ssh/id_ed25519 -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            release-assets/release-manifest.json \
+            release-assets/docker-compose.deploy.yml \
+            release-assets/atomic-release.sh \
+            "release-assets/${CONFIG_FILE}" \
+            "${VPS_USER}@${VPS_HOST}:${REMOTE_TMP}/"
+
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            "${VPS_USER}@${VPS_HOST}" \
+            "chmod +x '${REMOTE_TMP}/atomic-release.sh' && '${REMOTE_TMP}/atomic-release.sh' '${RELEASE_TAG}' '${REMOTE_TMP}/release-manifest.json' '${REMOTE_TMP}/docker-compose.deploy.yml' '${REMOTE_TMP}/${CONFIG_FILE}' '${ENV_UPPER}' 'ssh-push' && rm -rf '${REMOTE_TMP}'"
+
+      - name: Write deployment summary
+        if: always()
+        run: |
+          {
+            echo "## Deployment Summary — Hardened SSH Push"
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Release Tag | \`${{ inputs.release_tag }}\` |"
+            echo "| Target Environment | \`${{ inputs.target_environment }}\` |"
+            echo "| Transport Mode | \`ssh-push\` (Hardened Ed25519 + \`ln -sfn\`) |"
+            echo "| App URL | ${{ vars.APP_PUBLIC_URL }} |"
+            echo "| Status | **${{ job.status }}** |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Cleanup temporary SSH key
+        if: always()
+        run: rm -rf ~/.ssh/id_ed25519 ~/.ssh/known_hosts
