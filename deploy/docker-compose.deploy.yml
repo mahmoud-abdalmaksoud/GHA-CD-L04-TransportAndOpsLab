@@ -1,0 +1,40 @@
+services:
+  catalog-api:
+    image: ${CATALOG_IMAGE:?CATALOG_IMAGE digest is required}
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT_NAME: ${ENVIRONMENT_NAME:-STAGING}
+      RELEASE_TAG: ${RELEASE_TAG:-unknown}
+      GIT_SHA: ${GIT_SHA:-unknown}
+      CATALOG_STARTUP_DELAY_SECONDS: ${CATALOG_STARTUP_DELAY_SECONDS:-0}
+    ports:
+      - "127.0.0.1:5001:8080"
+    # TODO (Milestone 1 - Orchestration):
+    # Add a Docker healthcheck probing http://localhost:8080/health/ready
+    # (interval: 5s, timeout: 3s, retries: 10, start_period: 5s)
+
+  ordering-api:
+    image: ${ORDERING_IMAGE:?ORDERING_IMAGE digest is required}
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT_NAME: ${ENVIRONMENT_NAME:-STAGING}
+      RELEASE_TAG: ${RELEASE_TAG:-unknown}
+      GIT_SHA: ${GIT_SHA:-unknown}
+      CATALOG_API_URL: http://catalog-api:8080
+    ports:
+      - "127.0.0.1:5002:8080"
+    # TODO (Milestone 1 - Orchestration):
+    # Replace simple depends_on with condition: service_healthy so OrderingApi
+    # does not start until CatalogApi passes its /health/ready check!
+    depends_on:
+      - catalog-api
+
+  web:
+    image: ${WEB_IMAGE:?WEB_IMAGE digest is required}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5100:8080"
+    volumes:
+      - ./config:/usr/share/nginx/html/assets:ro
+    depends_on:
+      - ordering-api

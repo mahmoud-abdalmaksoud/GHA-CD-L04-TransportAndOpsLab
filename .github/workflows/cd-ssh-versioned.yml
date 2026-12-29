@@ -1,0 +1,42 @@
+name: CD — Hardened SSH Push & Atomic Symlink Release
+
+# TODO (Milestone 1):
+# 1. Trigger on `workflow_dispatch` (with `release_tag` and `target_environment` inputs)
+#    and optionally on `release: types: [published]`.
+# 2. Set least-privilege permissions (`contents: read`).
+# 3. Configure `concurrency` per target environment with `cancel-in-progress: false`.
+# 4. Bind the job to GitHub `environment:` (`staging` or `production`) with dynamic URL.
+# 5. Download release assets via `gh release download` (NOT `@master` third-party actions!).
+# 6. Configure hardened SSH using `VPS_SSH_KEY` and `VPS_KNOWN_HOSTS` (NO StrictHostKeyChecking=no!).
+# 7. Upload assets to a staging temp directory on the VPS and invoke `atomic-release.sh`.
+# 8. Write deployment summary to `$GITHUB_STEP_SUMMARY` with `if: always()`.
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'GitHub Release tag to deploy (e.g. v1.0.0)'
+        required: true
+        type: string
+      target_environment:
+        description: 'Target GitHub Environment'
+        required: true
+        type: choice
+        options:
+          - staging
+          - production
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-via-ssh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: ${{ inputs.target_environment }}
+    steps:
+      - name: Placeholder — Complete Milestone 1 TODOs
+        run: |
+          echo "TODO: Implement gh release download, hardened SSH setup, SCP upload, and atomic-release.sh execution."
+          exit 1

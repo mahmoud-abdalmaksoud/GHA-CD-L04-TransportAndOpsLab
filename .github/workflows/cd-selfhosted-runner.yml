@@ -1,0 +1,41 @@
+name: CD — Self-Hosted Runner Pull Deployment (GHA §9.3.1)
+
+# ==============================================================================
+# SECURITY GUARDRAIL (PUBLIC REPO):
+# NEVER add `pull_request` or `pull_request_target` triggers to this workflow!
+# Keep this workflow strictly on `workflow_dispatch` AND gated by a protected
+# GitHub Environment (`staging-selfhosted`) with Required Reviewers enabled.
+# ==============================================================================
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'GitHub Release tag to deploy on Staging VPS via Self-Hosted Runner'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-staging-selfhosted
+  cancel-in-progress: false
+
+jobs:
+  deploy-via-selfhosted:
+    # TODO (Milestone 2):
+    # 1. Target your Staging VPS runner using labels: `[self-hosted, linux, staging-vps]`
+    # 2. Protect with `environment: name: staging-selfhosted` (with Required Reviewers!)
+    # 3. Clean any leftover workspace files from previous runs (Persistent Runner hygiene!)
+    # 4. Download release assets locally using `gh release download` (no SSH needed!)
+    # 5. Execute `atomic-release.sh` locally on the VPS and report timing to `$GITHUB_STEP_SUMMARY`.
+    runs-on: [self-hosted, linux, staging-vps]
+    timeout-minutes: 10
+    environment:
+      name: staging-selfhosted
+    steps:
+      - name: Placeholder — Complete Milestone 2 TODOs
+        run: |
+          echo "TODO: Implement workspace cleanup, local gh release download, and atomic-release.sh execution."
+          exit 1

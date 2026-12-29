@@ -1,0 +1,14 @@
+bin/
+obj/
+.vs/
+.vscode/
+node_modules/
+dist/
+.angular/
+.env
+*.pem
+*.key
+*_ed25519*
+*.bak
+*.log
+TestResults/
